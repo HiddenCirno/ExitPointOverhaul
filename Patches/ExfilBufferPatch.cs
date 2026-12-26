@@ -141,11 +141,21 @@ namespace ExfilImprovements.Patches
             {
                 return;
             }
-            if (ExfilBufferBehaviour.Buffering.ContainsKey(my.Id)
-                || ExfilBufferBehaviour.Opening.ContainsKey(my.Id))
+            if (!(ExfilBufferBehaviour.Buffering.ContainsKey(my.Id)
+                || ExfilBufferBehaviour.Opening.ContainsKey(my.Id)))
             {
-                __instance.AvailableInteractionState.Value = ExfilBufferBehaviour.GetInteractionState();
+                return;
             }
+            // 原版已算出其它交互（开门/搜柜/捡尸/任务放置/BTR/绊线…）→ 撤离不抢占，
+            // 保留原版交互状态，让玩家优先与可互动物体互动。
+            var original = __instance.AvailableInteractionState.Value;
+            if (original != null && original.Actions != null && original.Actions.Count > 0)
+            {
+                return;
+            }
+            // 无其它交互 → 注入撤离"互动"按钮（普通条件撤离点原版 GetAvailableActions 返回 null，
+            // 只有这里才会真正落到撤离按钮，实现撤离交互优先级最低）。
+            __instance.AvailableInteractionState.Value = ExfilBufferBehaviour.GetInteractionState();
         }
     }
 }

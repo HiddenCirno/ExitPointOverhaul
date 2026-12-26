@@ -46,7 +46,7 @@ namespace ExfilImprovements
                     CfgLocaleManager.Get("cfg_enable_always_open_desc"),
                     null,
                     new ConfigurationManagerAttributes { DispName = CfgLocaleManager.Get("cfg_enable_always_open_name") }));
-            EnableCrossFaction = Config.Bind("Exfil", "EnableCrossFaction", true,
+            EnableCrossFaction = Config.Bind("Exfil", "EnableCrossFaction", false,
                 new ConfigDescription(
                     CfgLocaleManager.Get("cfg_enable_cross_faction_desc"),
                     null,
