@@ -1,272 +1,290 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Comfort.Common;
 using CommonAssets.Scripts.Game;
 using EFT;
 using EFT.Interactive;
 using EFT.UI;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace ExfilImprovements.Patches
 {
-    /// <summary>
-    /// 两个独立配置，互不影响：
-    ///   - EnableCrossFaction（PMC/SCAV 共用所有撤离点）：InfiltrationMatch 恒通过
-    ///     （跨势力进入），ForceOpenPatch/EligiblePointsPatch 让 PMC 也能在 Scav 撤离点
-    ///     实际撤离并显示在 O 列表。三个 InfiltrationMatch 都要 patch——它是虚方法，
-    ///     玩家身份不同会分派到不同实现（基类 ExfiltrationPoint / ScavExfiltrationPoint /
-    ///     SharedExfiltrationPoint）。
-    ///   - EnableAlwaysOpen（撤离点恒定开放）：RollChance 恒通过，不因概率把撤离点设为
-    ///     NotPresent。
-    /// </summary>
     public static class ExfilUnlockPatch
     {
-        [HarmonyPatch(typeof(ExfiltrationPoint), "InfiltrationMatch")]
+        [HarmonyPatch]
         public static class ExfilInfiltrationPatch
         {
+            private static MethodBase TargetMethod()
+            {
+                var m = AccessTools.Method(typeof(ExfiltrationPoint), "InfiltrationMatch");
+                if (m == null) throw new MissingMethodException("ExfiltrationPoint.InfiltrationMatch 未找到");
+                return m;
+            }
+
             public static bool Prefix(ref bool __result)
             {
-                if (!Plugin.EnableCrossFaction.Value)
-                {
-                    return true;
-                }
+                if (!Plugin.EnableCrossFaction.Value) return true;
                 __result = true;
                 return false;
             }
         }
 
-        [HarmonyPatch(typeof(ScavExfiltrationPoint), "InfiltrationMatch")]
+        [HarmonyPatch]
         public static class ScavInfiltrationPatch
         {
+            private static MethodBase TargetMethod()
+            {
+                var m = AccessTools.Method(typeof(ScavExfiltrationPoint), "InfiltrationMatch");
+                if (m == null) throw new MissingMethodException("ScavExfiltrationPoint.InfiltrationMatch 未找到");
+                return m;
+            }
+
             public static bool Prefix(ref bool __result)
             {
-                if (!Plugin.EnableCrossFaction.Value)
-                {
-                    return true;
-                }
+                if (!Plugin.EnableCrossFaction.Value) return true;
                 __result = true;
                 return false;
             }
         }
 
-        [HarmonyPatch(typeof(SharedExfiltrationPoint), "InfiltrationMatch")]
+        [HarmonyPatch]
         public static class SharedInfiltrationPatch
         {
+            private static MethodBase TargetMethod()
+            {
+                var m = AccessTools.Method(typeof(SharedExfiltrationPoint), "InfiltrationMatch");
+                if (m == null) throw new MissingMethodException("SharedExfiltrationPoint.InfiltrationMatch 未找到");
+                return m;
+            }
+
             public static bool Prefix(ref bool __result)
             {
-                if (!Plugin.EnableCrossFaction.Value)
-                {
-                    return true;
-                }
+                if (!Plugin.EnableCrossFaction.Value) return true;
                 __result = true;
                 return false;
             }
         }
 
-        [HarmonyPatch(typeof(ExfiltrationController), "RollChance")]
+        [HarmonyPatch]
         public static class RollChancePatch
         {
+            private static MethodBase TargetMethod()
+            {
+                var m = AccessTools.Method(typeof(ExfiltrationController), "RollChance");
+                if (m == null) throw new MissingMethodException("ExfiltrationController.RollChance 未找到");
+                return m;
+            }
+
             public static bool Prefix(ref bool __result)
             {
-                if (!Plugin.EnableAlwaysOpen.Value)
-                {
-                    return true;
-                }
+                if (!Plugin.EnableAlwaysOpen.Value) return true;
                 __result = true;
                 return false;
             }
         }
 
-        /// <summary>
-        /// 跨势力使用的关键修复：纯 ScavExfiltrationPoint 不经过 InitAllExfiltrationPoints 初始化，
-        /// 由服务器按 EligibleIds 分配，对 PMC 玩家视角状态是 NotPresent（未分配）。而 Proceed 只在
-        /// Status == RegularMode/Countdown 时才触发 OnStartExtraction 开始撤离——NotPresent 直接不撤离。
-        /// 因此即使 InfiltrationMatch 已恒 true（双方都能"进入"区域），PMC 也无法在 Scav 撤离点撤离。
-        ///
-        /// Postfix：玩家满足撤离要求（UnmetRequirements 空）但撤离点处于不可用状态时，强制置为
-        /// RegularMode。SetStatus 的 setter 会对 Entered 玩家重放 Proceed（此时 Status 已是
-        /// RegularMode，原方法的 RegularMode 分支触发 OnStartExtraction），从而真正开始撤离计时。
-        /// </summary>
-        [HarmonyPatch(typeof(ExfiltrationPoint), "Proceed")]
+        [HarmonyPatch]
         public static class ForceOpenPatch
         {
-            public static void Postfix(ExfiltrationPoint __instance, Player player)
+            private static MethodBase TargetMethod()
             {
-                if (!Plugin.EnableCrossFaction.Value)
-                {
-                    return;
-                }
-                if (player == null || __instance == null)
-                {
-                    return;
-                }
+                var m = AccessTools.Method(typeof(ExfiltrationPoint), "Proceed");
+                if (m == null) throw new MissingMethodException("ExfiltrationPoint.Proceed 未找到");
+                return m;
+            }
+
+            public static void Postfix(ExfiltrationPoint __instance, Player __0)
+            {
+                if (!Plugin.EnableCrossFaction.Value) return;
+                Player player = __0;
+                if (player == null || __instance == null) return;
+
                 try
                 {
-                    // 有撤离要求未满足（如付费/交物品/供电未恢复）则不强开，尊重撤离点自身要求
-                    if (__instance.UnmetRequirements(player).Any())
+                    var unmet = __instance.UnmetRequirements(player);
+                    if (unmet != null)
                     {
-                        return;
+                        var e = unmet.GetEnumerator();
+                        if (e.MoveNext()) return;
                     }
-                    // 只在"应开放但还没开放"的 UncompleteRequirements / NotPresent 状态强开。
-                    // 排除 Pending——它是从未 LoadSettings 的未初始化副本（场景里同名但未初始化的
-                    // Scav 撤离点，如实验室电梯的 Scav 副本），Status=Pending、Reqs=空。若不排除，
-                    // 该副本会被强开成 RegularMode，玩家进入走缓冲后无条件撤离（绕过拉闸/按钮前提）。
+
                     if (__instance.Status != EExfiltrationStatus.UncompleteRequirements
                         && __instance.Status != EExfiltrationStatus.NotPresent)
-                    {
-                        return; // RegularMode/Countdown 已在流程中；Pending 未配置副本不强开
-                    }
+                        return;
+
                     __instance.SetStatusLogged(EExfiltrationStatus.RegularMode, "ExfilImprovements.ForceOpen");
                 }
-                catch (System.Exception ex)
+                catch (Exception ex)
                 {
-                    Plugin.LogSource.LogError($"[{PluginsInfo.NAME}] ForceOpen 失败: {ex}");
+                    Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] ForceOpen 失败: {ex}");
                 }
             }
         }
 
-        /// <summary>
-        /// 双击 O 的撤离点列表（ExtractionTimersPanel.SetTime 数据源 = ExfiltrationController.EligiblePoints）：
-        /// 原版按 EntryPoint 过滤，只返回 PMC 自身撤离点。这里改为返回全部撤离点
-        /// （ExfiltrationPoints + ScavExfiltrationPoints 去重，含 Shared），并顺手把 Status 为
-        /// NotPresent 的 Scav 撤离点强制置为 RegularMode，避免 O 列表显示红锁。
-        /// </summary>
-        [HarmonyPatch(typeof(ExfiltrationController), "EligiblePoints", new Type[] { typeof(string) })]
+        [HarmonyPatch]
         public static class EligiblePointsPatch
         {
-            public static bool Prefix(ExfiltrationController __instance, ref ExfiltrationPoint[] __result)
+            private static MethodBase TargetMethod()
             {
-                if (!Plugin.EnableCrossFaction.Value)
+                var m = AccessTools.Method(typeof(ExfiltrationController), "EligiblePoints",
+                    new[] { typeof(string) });
+                if (m == null) throw new MissingMethodException("ExfiltrationController.EligiblePoints(string) 未找到");
+                return m;
+            }
+
+            public static bool Prefix(ExfiltrationController __instance, ref Il2CppReferenceArray<ExfiltrationPoint> __result)
+            {
+                if (!Plugin.EnableCrossFaction.Value) return true;
+
+                try
                 {
-                    return true;
-                }
-                var all = new List<ExfiltrationPoint>();
-                // 用 GetInstanceID 去重（Unity 对象唯一），不能用 List.Contains——其 Equals 对 Unity 对象不可靠，
-                // SharedExfiltrationPoint 同时存在于 ExfiltrationPoints 和 ScavExfiltrationPoints，会重复加入。
-                var seen = new HashSet<int>();
-                if (__instance.ExfiltrationPoints != null)
-                {
-                    foreach (ExfiltrationPoint p in __instance.ExfiltrationPoints)
+                    var all = new List<ExfiltrationPoint>();
+                    var seen = new HashSet<int>();
+
+                    if (__instance.ExfiltrationPoints != null)
                     {
-                        if (p != null && seen.Add(p.GetInstanceID()))
+                        var arr = __instance.ExfiltrationPoints;
+                        for (int i = 0; i < arr.Length; i++)
                         {
-                            all.Add(p);
+                            var p = arr[i];
+                            if (p != null && seen.Add(p.GetInstanceID()))
+                                all.Add(p);
                         }
                     }
-                }
-                if (__instance.ScavExfiltrationPoints != null)
-                {
-                    foreach (ScavExfiltrationPoint s in __instance.ScavExfiltrationPoints)
+
+                    if (__instance.ScavExfiltrationPoints != null)
                     {
-                        if (s != null)
+                        var arr = __instance.ScavExfiltrationPoints;
+                        for (int i = 0; i < arr.Length; i++)
                         {
+                            var s = arr[i];
+                            if (s == null) continue;
                             if (seen.Add(s.GetInstanceID()))
-                            {
                                 all.Add(s);
-                            }
                             if (s.Status == EExfiltrationStatus.NotPresent)
                             {
                                 try
                                 {
                                     s.SetStatusLogged(EExfiltrationStatus.RegularMode, "ExfilImprovements.OList");
                                 }
-                                catch (System.Exception)
+                                catch (Exception)
                                 {
                                 }
                             }
                         }
                     }
+
+                    __result = new Il2CppReferenceArray<ExfiltrationPoint>(all.ToArray());
+                    return false;
                 }
-                __result = all.ToArray();
-                return false;
+                catch (Exception ex)
+                {
+                    Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] EligiblePoints 失败: {ex}");
+                    return true;
+                }
             }
         }
 
-        /// <summary>
-        /// 防御：ExtractionTimersPanel.SetTime 用 Settings.Name 作为 _timers 字典的 key，
-        /// 重复 Name 会抛 "An item with the same key has already been added"（Fika COOP 等
-        /// 会自己组合 points 数组）。前缀按 Name 过滤重复，保证任何来源都不崩溃。
-        /// </summary>
-        [HarmonyPatch(typeof(ExtractionTimersPanel), "SetTime")]
+        [HarmonyPatch]
         public static class SetTimeDedupPatch
         {
-            public static void Prefix(ref ExfiltrationPoint[] points)
+            private static MethodBase TargetMethod()
             {
-                if (points == null || points.Length < 2)
+                var t = typeof(ExtractionTimersPanel);
+                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
                 {
-                    return;
+                    if (m.Name == "SetTime" && m.GetParameters().Length == 5)
+                        return m;
                 }
-                var seen = new HashSet<string>();
-                var list = new List<ExfiltrationPoint>();
-                for (int i = 0; i < points.Length; i++)
+                throw new MissingMethodException("ExtractionTimersPanel.SetTime(5 args) 未找到");
+            }
+
+            public static void Prefix(ref Il2CppReferenceArray<ExfiltrationPoint> __3)
+            {
+                try
                 {
-                    if (points[i] == null || points[i].Settings == null)
+                    var points = __3;
+                    if (points == null || points.Length < 2) return;
+
+                    var seen = new HashSet<string>();
+                    var list = new List<ExfiltrationPoint>();
+                    for (int i = 0; i < points.Length; i++)
                     {
-                        continue;
+                        var p = points[i];
+                        if (p == null || p.Settings == null) continue;
+                        if (seen.Add(p.Settings.Name))
+                            list.Add(p);
                     }
-                    if (seen.Add(points[i].Settings.Name))
-                    {
-                        list.Add(points[i]);
-                    }
+
+                    __3 = new Il2CppReferenceArray<ExfiltrationPoint>(list.ToArray());
                 }
-                points = list.ToArray();
+                catch (Exception ex)
+                {
+                    Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] SetTimeDedup 失败: {ex}");
+                }
             }
         }
 
-        /// <summary>
-        /// 撤离缓冲确认倒计时颜色：与转移点同款的 LocationTransitTimerPanel（宽度/布局/文本与转移点一致，
-        /// 默认橙黄），仅当由撤离缓冲调用（ExfilBufferBehaviour.IsBufferCountdownShown 为 true）时染绿。
-        /// 只染不透明主体 Image（跳过低 alpha 的光晕，避免辉光动画被破坏/屏幕泛绿），
-        /// 并保存原色，撤离缓冲结束（OnBufferFinished → RestoreColors）时恢复——否则颜色被永久改写，
-        /// 转移点确认倒计时下次 Show 会变绿（组件污染）。
-        /// </summary>
-        [HarmonyPatch(typeof(LocationTransitTimerPanel), "Show")]
+        [HarmonyPatch]
         public static class LocationTransitGreenPatch
         {
-            private const float MIN_ALPHA = 0.5f; // 低于此视为半透明光晕，不染
+            private const float MIN_ALPHA = 0.5f;
             private static readonly Dictionary<int, Color> _originalColors = new Dictionary<int, Color>();
             private static readonly Dictionary<int, Image> _coloredImages = new Dictionary<int, Image>();
 
+            private static MethodBase TargetMethod()
+            {
+                var m = AccessTools.Method(typeof(LocationTransitTimerPanel), "Show");
+                if (m == null) throw new MissingMethodException("LocationTransitTimerPanel.Show 未找到");
+                return m;
+            }
+
             public static void Postfix(LocationTransitTimerPanel __instance)
             {
-                if (!ExfilBufferBehaviour.IsBufferCountdownShown)
+                try
                 {
-                    return; // 转移点确认倒计时保持橙黄
-                }
-                ExfilBufferBehaviour.IsBufferCountdownShown = false;
-                GameUI ui = MonoBehaviourSingleton<GameUI>.Instance;
-                if (ui == null || ui.BattleUiPanelExitTrigger == null)
-                {
-                    return;
-                }
-                Color exfilGreen = ui.BattleUiPanelExitTrigger._countdownColor;
-                Image[] images = __instance.GetComponentsInChildren<Image>(true);
-                for (int i = 0; i < images.Length; i++)
-                {
-                    Image img = images[i];
-                    if (img == null || img.color.a < MIN_ALPHA)
+                    if (!ExfilBufferBehaviour.IsBufferCountdownShown) return;
+                    ExfilBufferBehaviour.IsBufferCountdownShown = false;
+
+                    GameUI ui = MonoBehaviourSingleton<GameUI>.Instance;
+                    if (ui == null || ui.BattleUiPanelExitTrigger == null) return;
+
+                    Color exfilGreen = ui.BattleUiPanelExitTrigger._countdownColor;
+                    var images = __instance.GetComponentsInChildren(Il2CppType.Of<Image>(), true);
+                    if (images == null) return;
+                    for (int i = 0; i < images.Length; i++)
                     {
-                        continue; // 跳过半透明光晕
+                        var comp = images[i];
+                        if (comp == null || comp.Pointer == IntPtr.Zero) continue;
+                        var img = comp.TryCast<Image>();
+                        if (img == null || img.color.a < MIN_ALPHA) continue;
+
+                        int id = img.GetInstanceID();
+                        if (!_originalColors.ContainsKey(id))
+                        {
+                            _originalColors[id] = img.color;
+                            _coloredImages[id] = img;
+                        }
+                        img.color = exfilGreen;
                     }
-                    int id = img.GetInstanceID();
-                    if (!_originalColors.ContainsKey(id))
-                    {
-                        _originalColors[id] = img.color;
-                        _coloredImages[id] = img;
-                    }
-                    img.color = exfilGreen;
+                }
+                catch (Exception ex)
+                {
+                    Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] LocationTransitGreenPatch 失败: {ex}");
                 }
             }
 
-            /// <summary>恢复撤离缓冲期间染绿的 Image 原色，避免污染转移点组件。</summary>
             public static void RestoreColors()
             {
                 foreach (KeyValuePair<int, Image> kv in _coloredImages)
                 {
-                    if (kv.Value != null && _originalColors.TryGetValue(kv.Key, out Color original))
+                    if (kv.Value != null && kv.Value.Pointer != IntPtr.Zero
+                        && _originalColors.TryGetValue(kv.Key, out Color original))
                     {
                         kv.Value.color = original;
                     }

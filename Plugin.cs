@@ -1,34 +1,37 @@
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Injection;
+using System;
+using System.IO;
+using System.Reflection;
 using UnityEngine;
 
 namespace ExfilImprovements
 {
     [BepInPlugin(PluginsInfo.GUID, PluginsInfo.NAME, PluginsInfo.VERSION)]
-    public class Plugin : BaseUnityPlugin
+    [BepInProcess("EscapeFromTarkov.exe")]
+    public class Plugin : BasePlugin
     {
         public static ManualLogSource LogSource;
 
-        /// <summary>撤离点确认缓冲总开关。</summary>
         public static ConfigEntry<bool> EnableBuffer;
-        /// <summary>缓冲倒计时时长（秒），倒计时结束后撤离点进入开放状态。</summary>
         public static ConfigEntry<float> BufferSeconds;
-        /// <summary>撤离点恒定开放：RollChance 恒通过，撤离点不因概率失效设为 NotPresent。</summary>
         public static ConfigEntry<bool> EnableAlwaysOpen;
-        /// <summary>PMC/SCAV 共用所有撤离点：InfiltrationMatch 恒通过，跨势力进入并可用。</summary>
         public static ConfigEntry<bool> EnableCrossFaction;
-        /// <summary>信号弹在信号区域内成功起效时显示通知。</summary>
         public static ConfigEntry<bool> EnableFlareHint;
 
         private static GameObject _host;
 
-        private void Awake()
-        {
-            LogSource = Logger;
+        public static string pluginDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
-            // 先加载多语言词典并绑定"配置菜单语言"项，后续配置的 DispName/Description 按所选语言显示
+        public override void Load()
+        {
+            LogSource = this.Log;
+
             CfgLocaleManager.Initialize(Config);
 
             EnableBuffer = Config.Bind("Exfil", "EnableBuffer", true,
@@ -57,23 +60,67 @@ namespace ExfilImprovements
                     null,
                     new ConfigurationManagerAttributes { DispName = CfgLocaleManager.Get("cfg_enable_flare_hint_name") }));
 
-            _host = new GameObject("ExfilImprovementsHost", typeof(ExfilBufferBehaviour));
-            Object.DontDestroyOnLoad(_host);
-            _host.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                ClassInjector.RegisterTypeInIl2Cpp(typeof(ExfilBufferBehaviour));
+            }
+            catch (Exception ex)
+            {
+                LogSource.LogWarning($"[{PluginsInfo.NAME}] 注入 ExfilBufferBehaviour 失败（重复注册可忽略）: {ex.Message}");
+            }
 
             try
             {
-                var harmony = new Harmony(PluginsInfo.GUID);
-                harmony.PatchAll();
+                _host = new GameObject("ExfilImprovementsHost");
+                UnityEngine.Object.DontDestroyOnLoad(_host);
+                _host.hideFlags = HideFlags.HideAndDontSave;
+                var comp = _host.AddComponent(Il2CppType.Of<ExfilBufferBehaviour>());
+                if (comp == null)
+                {
+                    LogSource.LogError($"[{PluginsInfo.NAME}] ExfilBufferBehaviour 挂载失败");
+                }
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                LogSource.LogError($"[{PluginsInfo.NAME}] PatchAll 失败: {ex}");
+                LogSource.LogError($"[{PluginsInfo.NAME}] 创建宿主组件失败: {ex}");
             }
 
-            LogSource.LogInfo($"[{PluginsInfo.NAME}] 加载完成。EnableBuffer={EnableBuffer.Value}，" +
-                $"EnableAlwaysOpen={EnableAlwaysOpen.Value}，EnableCrossFaction={EnableCrossFaction.Value}，" +
-                $"EnableFlareHint={EnableFlareHint.Value}");
+            var harmony = new Harmony(PluginsInfo.GUID);
+            var patchTypes = new[]
+            {
+                typeof(Patches.ExfilBufferPatch),
+                typeof(Patches.InteractionInjectPatch),
+                typeof(Patches.ExfilUnlockPatch.ExfilInfiltrationPatch),
+                typeof(Patches.ExfilUnlockPatch.ScavInfiltrationPatch),
+                typeof(Patches.ExfilUnlockPatch.SharedInfiltrationPatch),
+                typeof(Patches.ExfilUnlockPatch.RollChancePatch),
+                typeof(Patches.ExfilUnlockPatch.ForceOpenPatch),
+                typeof(Patches.ExfilUnlockPatch.EligiblePointsPatch),
+                typeof(Patches.ExfilUnlockPatch.SetTimeDedupPatch),
+                typeof(Patches.ExfilUnlockPatch.LocationTransitGreenPatch),
+                typeof(Patches.FlareHintPatch),
+                typeof(Patches.FlareEnterHintPatch),
+            };
+
+            int ok = 0, fail = 0;
+            foreach (var type in patchTypes)
+            {
+                try
+                {
+                    harmony.PatchAll(type);
+                    ok++;
+                    LogSource.LogInfo($"[{PluginsInfo.NAME}] 补丁已挂载: {type.Name}");
+                }
+                catch (Exception ex)
+                {
+                    fail++;
+                    LogSource.LogError($"[{PluginsInfo.NAME}] 补丁挂载失败 {type.Name}: {ex}");
+                }
+            }
+
+            LogSource.LogInfo($"[{PluginsInfo.NAME}] 加载完成。补丁成功 {ok}, 失败 {fail}；" +
+                $"EnableBuffer={EnableBuffer.Value}，EnableAlwaysOpen={EnableAlwaysOpen.Value}，" +
+                $"EnableCrossFaction={EnableCrossFaction.Value}，EnableFlareHint={EnableFlareHint.Value}");
         }
     }
 }

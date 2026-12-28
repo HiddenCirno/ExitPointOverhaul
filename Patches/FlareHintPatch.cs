@@ -1,96 +1,91 @@
-using System.Collections.Generic;
-using System.Reflection;
 using Comfort.Common;
 using EFT;
 using EFT.Communications;
 using EFT.GlobalEvents;
 using EFT.Interactive;
 using HarmonyLib;
+using System;
+using System.Reflection;
 using UnityEngine;
 
 namespace ExfilImprovements.Patches
 {
-    /// <summary>
-    /// 信号弹起效提示：FlareShootDetectorZone.OnFlareEventRaised 成功后把发射者加入内部
-    /// _shotPlayerProfiles（类型匹配 + 发射位置在区域内才算成功），但没有任何玩家 UI 反馈。
-    /// Postfix 检测本机玩家是否刚被记录，命中则用 NotificationManager 弹通知。
-    /// </summary>
-    [HarmonyPatch(typeof(FlareShootDetectorZone), "OnFlareEventRaised")]
+    [HarmonyPatch]
     public static class FlareHintPatch
     {
-        private static readonly FieldInfo _shotProfilesField =
-            typeof(FlareShootDetectorZone).GetField("_shotPlayerProfiles", BindingFlags.Instance | BindingFlags.NonPublic);
-
-        public static void Postfix(FlareShootDetectorZone __instance, FlareSuccessEvent flareEvent)
+        private static MethodBase TargetMethod()
         {
-            if (!Plugin.EnableFlareHint.Value)
+            var m = AccessTools.Method(typeof(FlareShootDetectorZone), "OnFlareEventRaised");
+            if (m == null) throw new MissingMethodException("FlareShootDetectorZone.OnFlareEventRaised 未找到");
+            return m;
+        }
+
+        public static void Postfix(FlareShootDetectorZone __instance, FlareSuccessEvent __0)
+        {
+            try
             {
-                return;
+                if (!Plugin.EnableFlareHint.Value) return;
+                Player myPlayer = GamePlayerOwner.MyPlayer;
+                FlareSuccessEvent flareEvent = __0;
+                if (myPlayer == null || flareEvent == null || flareEvent.FiredPlayer == null) return;
+                if (flareEvent.FiredPlayer.ProfileId != myPlayer.ProfileId) return;
+
+                var set = __instance._shotPlayerProfiles;
+                if (set != null && set.Contains(myPlayer.ProfileId))
+                {
+                    NotificationManager.DisplayMessageNotification(
+                        CfgLocaleManager.Get("exfil_flare_success_notify"),
+                        ENotificationDurationType.Default,
+                        ENotificationIconType.Default,
+                        null,
+                        false);
+                }
             }
-            Player myPlayer = GamePlayerOwner.MyPlayer;
-            if (myPlayer == null || flareEvent == null || flareEvent.FiredPlayer == null)
+            catch (Exception ex)
             {
-                return;
-            }
-            if (flareEvent.FiredPlayer.ProfileId != myPlayer.ProfileId)
-            {
-                return; // 只提示本机玩家自己的信号弹
-            }
-            if (_shotProfilesField == null)
-            {
-                return;
-            }
-            var set = _shotProfilesField.GetValue(__instance) as HashSet<string>;
-            if (set != null && set.Contains(myPlayer.ProfileId))
-            {
-                NotificationManager.DisplayMessageNotification(
-                    CfgLocaleManager.Get("exfil_flare_success_notify"),
-                    ENotificationDurationType.Default,
-                    ENotificationIconType.Default,
-                    null);
+                Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] FlareHintPatch 异常: {ex}");
             }
         }
     }
 
-    /// <summary>
-    /// 信号弹再次进入提示：玩家发射过成功信号弹（_shotPlayerProfiles 已含本机）后，
-    /// 再次进入该信号区域时也弹出"已可通行"提示（而不是只在发射瞬间提示一次）。
-    /// </summary>
-    [HarmonyPatch(typeof(FlareShootDetectorZone), "OnTriggerEnterHandler")]
+    [HarmonyPatch]
     public static class FlareEnterHintPatch
     {
-        private static readonly FieldInfo _shotProfilesField =
-            typeof(FlareShootDetectorZone).GetField("_shotPlayerProfiles", BindingFlags.Instance | BindingFlags.NonPublic);
-
-        public static void Postfix(FlareShootDetectorZone __instance, Collider collider)
+        private static MethodBase TargetMethod()
         {
-            if (!Plugin.EnableFlareHint.Value)
+            var m = AccessTools.Method(typeof(FlareShootDetectorZone), "OnTriggerEnterHandler");
+            if (m == null) throw new MissingMethodException("FlareShootDetectorZone.OnTriggerEnterHandler 未找到");
+            return m;
+        }
+
+        public static void Postfix(FlareShootDetectorZone __instance, Collider __0)
+        {
+            try
             {
-                return;
+                if (!Plugin.EnableFlareHint.Value) return;
+                Player myPlayer = GamePlayerOwner.MyPlayer;
+                Collider collider = __0;
+                if (myPlayer == null || collider == null) return;
+
+                var gw = Singleton<GameWorld>.Instance;
+                if (gw == null) return;
+                Player entering = gw.GetPlayerByCollider(collider);
+                if (entering == null || entering.ProfileId != myPlayer.ProfileId) return;
+
+                var set = __instance._shotPlayerProfiles;
+                if (set != null && set.Contains(myPlayer.ProfileId))
+                {
+                    NotificationManager.DisplayMessageNotification(
+                        CfgLocaleManager.Get("exfil_flare_success_notify"),
+                        ENotificationDurationType.Default,
+                        ENotificationIconType.Default,
+                        null,
+                        false);
+                }
             }
-            Player myPlayer = GamePlayerOwner.MyPlayer;
-            if (myPlayer == null || collider == null)
+            catch (Exception ex)
             {
-                return;
-            }
-            // 只处理本机玩家进入
-            Player entering = Singleton<GameWorld>.Instance.GetPlayerByCollider(collider);
-            if (entering == null || entering.ProfileId != myPlayer.ProfileId)
-            {
-                return;
-            }
-            if (_shotProfilesField == null)
-            {
-                return;
-            }
-            var set = _shotProfilesField.GetValue(__instance) as HashSet<string>;
-            if (set != null && set.Contains(myPlayer.ProfileId))
-            {
-                NotificationManager.DisplayMessageNotification(
-                    CfgLocaleManager.Get("exfil_flare_success_notify"),
-                    ENotificationDurationType.Default,
-                    ENotificationIconType.Default,
-                    null);
+                Plugin.LogSource?.LogError($"[{PluginsInfo.NAME}] FlareEnterHintPatch 异常: {ex}");
             }
         }
     }

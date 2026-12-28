@@ -1,47 +1,49 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AssemblyName>ExfilImprovements</AssemblyName>
     <RootNamespace>ExfilImprovements</RootNamespace>
-    <OutDir>I:\TKF\BepInEx\plugins\ExfilImprovements</OutDir>
+    <Version>5.0.0</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <NoWarn>CS0618;CS0649;CS0169;CS0414;CS0067;CS0108;CS0114</NoWarn>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS0436;CS0108;CS0114;CS0649</NoWarn>
+    <OutDir>I:\build\BepInEx\plugins\ExfilImprovements</OutDir>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <GameDir>I:\build</GameDir>
+    <BepInExCore>$(GameDir)\BepInEx\core</BepInExCore>
+    <InteropDir>$(GameDir)\BepInEx\interop</InteropDir>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Compile Include="Plugin.cs" />
-    <Compile Include="PluginsInfo.cs" />
-    <Compile Include="ExfilBufferBehaviour.cs" />
-    <Compile Include="LocaleData.cs" />
-    <Compile Include="CfgLocaleManager.cs" />
-    <Compile Include="ConfigurationManagerAttributes.cs" />
-    <Compile Include="Patches\ExfilUnlockPatch.cs" />
-    <Compile Include="Patches\ExfilBufferPatch.cs" />
-    <Compile Include="Patches\FlareHintPatch.cs" />
+    <Reference Include="BepInEx.Core">
+      <HintPath>$(BepInExCore)\BepInEx.Core.dll</HintPath><Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP">
+      <HintPath>$(BepInExCore)\BepInEx.Unity.IL2CPP.dll</HintPath><Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExCore)\0Harmony.dll</HintPath><Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>$(BepInExCore)\Il2CppInterop.Runtime.dll</HintPath><Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Common">
+      <HintPath>$(BepInExCore)\Il2CppInterop.Common.dll</HintPath><Private>false</Private>
+    </Reference>
   </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(InteropDir)\*.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="locales\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
-  <ItemGroup>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\Newtonsoft.Json.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\Assembly-CSharp.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\Comfort.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\Sirenix.Serialization.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\Unity.TextMeshPro.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.UI.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.CoreModule.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.PhysicsModule.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.IMGUIModule.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/EscapeFromTarkov_Data/Managed\UnityEngine.TextRenderingModule.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/BepInEx/core\0Harmony.dll"><Private>false</Private></Reference>
-    <Reference Include="I:/TKF/BepInEx/core\BepInEx.dll"><Private>false</Private></Reference>
-  </ItemGroup>
+
 </Project>
